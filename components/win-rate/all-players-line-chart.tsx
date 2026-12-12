@@ -27,10 +27,9 @@ const COLORS = [
 ];
 
 const AVATAR_SIZE = 20;
-const AVATAR_STEP = AVATAR_SIZE + 4;
-const AVATAR_GAP = 8;
+const AVATAR_STEP = AVATAR_SIZE + 1;
 const MIN_PLOT_HEIGHT = 300;
-const X_AXIS_HEIGHT = 30;
+const X_AXIS_HEIGHT = 38;
 const TOP_MARGIN = AVATAR_SIZE / 2;
 const BOTTOM_MARGIN = 10;
 
@@ -62,7 +61,7 @@ export default function AllPlayersLineChart({
                 Win Rate
               </Label>
             </YAxis>
-            <XAxis dataKey="game" height={X_AXIS_HEIGHT}>
+            <XAxis dataKey="game" height={X_AXIS_HEIGHT} tickMargin={10}>
               <Label offset={-10} position="insideBottom">
                 Game
               </Label>
@@ -100,7 +99,8 @@ function layoutAvatars(
     const rate = latest?.[`player_${player.id}`];
     if (rate === undefined) return;
     const row = rows.get(rate) ?? [];
-    row.push({ player, color: COLORS[index % COLORS.length] });
+    // Recharts draws the last line on top, so put its avatar at the endpoint.
+    row.unshift({ player, color: COLORS[index % COLORS.length] });
     rows.set(rate, row);
   });
 
@@ -130,7 +130,7 @@ function layoutAvatars(
     const y = Math.max(min, Math.min(max, (down[i] + up[i]) / 2));
     return row.map((entry, column) => ({ ...entry, rate, column, y }));
   });
-  return { avatars, width: AVATAR_GAP + columns * AVATAR_STEP, plotHeight };
+  return { avatars, width: columns * AVATAR_STEP, plotHeight };
 }
 
 function LineEndAvatars({
@@ -146,7 +146,7 @@ function LineEndAvatars({
   return avatars.map(({ player, rate, color, column, y }) => (
     <foreignObject
       key={player.id}
-      x={x + AVATAR_GAP + column * AVATAR_STEP}
+      x={x + column * AVATAR_STEP}
       y={TOP_MARGIN + y - AVATAR_SIZE / 2}
       width={AVATAR_SIZE}
       height={AVATAR_SIZE}
