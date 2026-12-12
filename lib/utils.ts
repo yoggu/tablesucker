@@ -90,7 +90,8 @@ export function getWinRateRanking(games: GameDetails[]) {
     }))
     .sort((a, b) => {
       if (a.qualified !== b.qualified) return a.qualified ? -1 : 1;
-      return a.qualified ? b.winRate - a.winRate : b.games - a.games;
+      if (!a.qualified && a.games !== b.games) return b.games - a.games;
+      return b.winRate - a.winRate;
     });
 }
 

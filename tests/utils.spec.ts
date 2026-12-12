@@ -134,6 +134,13 @@ test.describe('getWinRateRanking', () => {
     expect(ranking.map((row) => row.qualified)).toEqual([false, false]);
   });
 
+  test('breaks ties in qualifying game counts by higher win rate', () => {
+    const ranking = getWinRateRanking([
+      createMockGame(1, [mockPlayer1], [mockPlayer2], 5, 10),
+    ]);
+    expect(ranking.map((row) => row.player)).toEqual([mockPlayer2, mockPlayer1]);
+  });
+
   test('ranks qualified players by win rate after five games, then others by games played', () => {
     const games = [
       createMockGame(1, [mockPlayer1], [mockPlayer2], 10, 5),
