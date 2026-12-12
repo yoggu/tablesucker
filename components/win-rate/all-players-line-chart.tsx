@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Player } from "@/types/types";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import {
@@ -33,6 +34,8 @@ const X_AXIS_HEIGHT = 38;
 const TOP_MARGIN = AVATAR_SIZE / 2;
 const BOTTOM_MARGIN = 10;
 
+type PlayerSeries = { player: Player; color: string };
+
 type AllPlayersLineChartProps = {
   data: Array<{ game: number } & Record<string, number>>;
   players: Player[];
@@ -42,8 +45,25 @@ export default function AllPlayersLineChart({
   data,
   players,
 }: AllPlayersLineChartProps) {
+  const [hiddenIds, setHiddenIds] = useState<Set<number>>(() => new Set());
+  const series = players.map((player, index) => ({
+    player,
+    color: COLORS[index % COLORS.length],
+  }));
+  const visibleSeries = series.filter(
+    ({ player }) => !hiddenIds.has(player.id),
+  );
   const latest = data.at(-1);
-  const { avatars, width, plotHeight } = layoutAvatars(players, latest);
+  const { avatars, width, plotHeight } = layoutAvatars(visibleSeries, latest);
+
+  function togglePlayer(id: number) {
+    setHiddenIds((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
 
   return (
     <div className="w-full">
@@ -68,12 +88,12 @@ export default function AllPlayersLineChart({
             </XAxis>
             <Tooltip content={<CustomTooltip players={players} />} />
             <CartesianGrid stroke="#334155" />
-            {players.map((player, index) => (
+            {visibleSeries.map(({ player, color }) => (
               <Line
                 key={player.id}
                 strokeWidth={2}
                 dataKey={`player_${player.id}`}
-                stroke={COLORS[index % COLORS.length]}
+                stroke={color}
                 name={player.name}
                 isAnimationActive={false}
                 connectNulls
@@ -84,23 +104,27 @@ export default function AllPlayersLineChart({
           </LineChart>
         </ResponsiveContainer>
       </div>
-      <CustomLegend players={players} />
+      <CustomLegend
+        series={series}
+        hiddenIds={hiddenIds}
+        onToggle={togglePlayer}
+      />
     </div>
   );
 }
 
 function layoutAvatars(
-  players: Player[],
+  series: PlayerSeries[],
   latest?: AllPlayersLineChartProps["data"][number],
 ) {
   // Only exact ties share a row. Keep the original line colour for each player.
-  const rows = new Map<number, { player: Player; color: string }[]>();
-  players.forEach((player, index) => {
-    const rate = latest?.[`player_${player.id}`];
+  const rows = new Map<number, PlayerSeries[]>();
+  series.forEach((entry) => {
+    const rate = latest?.[`player_${entry.player.id}`];
     if (rate === undefined) return;
     const row = rows.get(rate) ?? [];
     // Recharts draws the last line on top, so put its avatar at the endpoint.
-    row.unshift({ player, color: COLORS[index % COLORS.length] });
+    row.unshift(entry);
     rows.set(rate, row);
   });
 
@@ -245,23 +269,32 @@ const CustomTooltip: React.FC<CustomTooltipProps> = ({
 };
 
 type CustomLegendProps = {
-  players: Player[];
+  series: PlayerSeries[];
+  hiddenIds: ReadonlySet<number>;
+  onToggle: (id: number) => void;
 };
 
-const CustomLegend: React.FC<CustomLegendProps> = ({ players }) => {
+function CustomLegend({ series, hiddenIds, onToggle }: CustomLegendProps) {
   return (
-    <div className="flex flex-wrap justify-center gap-4 pt-6">
-      {players.map((player, index) => (
-        <div key={player.id} className="flex items-center gap-2">
-          <ChartAvatar player={player} color={COLORS[index % COLORS.length]} />
-          <span
-            className="text-sm"
-            style={{ color: COLORS[index % COLORS.length] }}
-          >
-            {player.name}
-          </span>
-        </div>
+    <div
+      role="group"
+      aria-label="Players in chart"
+      className="flex flex-wrap justify-center gap-y-1 pt-4"
+    >
+      {series.map(({ player, color }) => (
+        <button
+          key={player.id}
+          type="button"
+          aria-label={player.name}
+          aria-pressed={!hiddenIds.has(player.id)}
+          onClick={() => onToggle(player.id)}
+          className="hover:bg-hover flex cursor-pointer items-center gap-2 rounded-md p-2 text-sm transition-colors focus-visible:outline-2 aria-[pressed=false]:line-through aria-[pressed=false]:opacity-50"
+          style={{ color }}
+        >
+          <ChartAvatar player={player} color={color} />
+          <span>{player.name}</span>
+        </button>
       ))}
     </div>
   );
-};
+}

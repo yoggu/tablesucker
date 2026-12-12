@@ -35,6 +35,29 @@ test.describe('UI Components', () => {
     expect(unexpectedErrors).toHaveLength(0);
   });
 
+  test('the win rate legend hides and restores a player', async ({ page }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    test.skip(
+      await page.getByText(/No (active season found|players found|games played yet)/).isVisible(),
+      'Requires a season with games'
+    );
+
+    const legend = page.getByRole('group', { name: 'Players in chart' });
+    const player = legend.getByRole('button').first();
+    await expect(player).toHaveAttribute('aria-pressed', 'true');
+    const avatars = page.locator('.recharts-wrapper foreignObject');
+    const count = await legend.getByRole('button').count();
+    await expect(avatars).toHaveCount(count);
+
+    await player.click();
+    await expect(player).toHaveAttribute('aria-pressed', 'false');
+    await expect(avatars).toHaveCount(count - 1);
+
+    await player.press('Space');
+    await expect(player).toHaveAttribute('aria-pressed', 'true');
+    await expect(avatars).toHaveCount(count);
+  });
+
   test('charts container exists on home page', async ({ page }) => {
     await page.goto('/');
 
