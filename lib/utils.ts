@@ -80,6 +80,21 @@ export function getPlayersStats(games: GameDetails[]) {
   return Object.values(playerStats);
 }
 
+export const MIN_WIN_RATE_GAMES = 5;
+
+export function getWinRateRanking(games: GameDetails[]) {
+  return getPlayersStats(games)
+    .map((stats) => ({
+      ...stats,
+      qualified: stats.games >= MIN_WIN_RATE_GAMES,
+    }))
+    .sort((a, b) => {
+      if (a.qualified !== b.qualified) return a.qualified ? -1 : 1;
+      if (!a.qualified && a.games !== b.games) return b.games - a.games;
+      return b.winRate - a.winRate;
+    });
+}
+
 export function getWinRateOverTime(games: GameDetails[], player: Player) {
   return games
     .reverse()

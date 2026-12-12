@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import {
   getPlayersStats,
+  getWinRateRanking,
   getWinRateOverTime,
   getAllPlayersWinRateOverTime,
   transformGameDetail,
@@ -122,6 +123,41 @@ test.describe('getPlayersStats', () => {
     expect(stats.find((s) => s.player.id === 2)?.wins).toBe(1);
     expect(stats.find((s) => s.player.id === 3)?.wins).toBe(0);
     expect(stats.find((s) => s.player.id === 4)?.wins).toBe(0);
+  });
+});
+
+test.describe('getWinRateRanking', () => {
+  test('nobody qualifies after one game, even with a 100% win rate', () => {
+    const ranking = getWinRateRanking([
+      createMockGame(1, [mockPlayer1], [mockPlayer2], 10, 5),
+    ]);
+    expect(ranking.map((row) => row.qualified)).toEqual([false, false]);
+  });
+
+  test('breaks ties in qualifying game counts by higher win rate', () => {
+    const ranking = getWinRateRanking([
+      createMockGame(1, [mockPlayer1], [mockPlayer2], 5, 10),
+    ]);
+    expect(ranking.map((row) => row.player)).toEqual([mockPlayer2, mockPlayer1]);
+  });
+
+  test('ranks qualified players by win rate after five games, then others by games played', () => {
+    const games = [
+      createMockGame(1, [mockPlayer1], [mockPlayer2], 10, 5),
+      createMockGame(2, [mockPlayer1], [mockPlayer2], 5, 10),
+      createMockGame(3, [mockPlayer1], [mockPlayer2], 5, 10),
+      createMockGame(4, [mockPlayer1], [mockPlayer4], 10, 5),
+      createMockGame(5, [mockPlayer1], [mockPlayer4], 10, 5),
+      createMockGame(6, [mockPlayer2], [mockPlayer4], 10, 5),
+      createMockGame(7, [mockPlayer2], [mockPlayer4], 5, 10),
+      createMockGame(8, [mockPlayer3], [mockPlayer1], 10, 5),
+    ];
+    expect(getWinRateRanking(games)).toMatchObject([
+      { player: mockPlayer2, qualified: true, winRate: 60 },
+      { player: mockPlayer1, qualified: true, winRate: 50 },
+      { player: mockPlayer4, qualified: false, games: 4 },
+      { player: mockPlayer3, qualified: false, winRate: 100 },
+    ]);
   });
 });
 
