@@ -12,7 +12,6 @@ import {
   XAxis,
   YAxis,
   useXAxisScale,
-  useYAxisScale,
 } from "recharts";
 
 // Color palette for player lines (bright, high contrast on dark bg)
@@ -27,10 +26,10 @@ const COLORS = [
   "#F87171", // red-400
 ];
 
-const AVATAR_SIZE = 24;
+const AVATAR_SIZE = 20;
 const AVATAR_STEP = AVATAR_SIZE + 4;
 const AVATAR_GAP = 8;
-const PLOT_HEIGHT = 300;
+const MIN_PLOT_HEIGHT = 300;
 const X_AXIS_HEIGHT = 30;
 const TOP_MARGIN = AVATAR_SIZE / 2;
 const BOTTOM_MARGIN = 10;
@@ -45,14 +44,14 @@ export default function AllPlayersLineChart({
   players,
 }: AllPlayersLineChartProps) {
   const latest = data.at(-1);
-  const { avatars, width } = layoutAvatars(players, latest);
+  const { avatars, width, plotHeight } = layoutAvatars(players, latest);
 
   return (
     <div className="w-full">
       <div className="overflow-x-auto">
         <ResponsiveContainer
           minWidth={160 + width}
-          height={PLOT_HEIGHT + X_AXIS_HEIGHT + TOP_MARGIN + BOTTOM_MARGIN}
+          height={plotHeight + X_AXIS_HEIGHT + TOP_MARGIN + BOTTOM_MARGIN}
         >
           <LineChart
             data={data}
@@ -95,24 +94,43 @@ function layoutAvatars(
   players: Player[],
   latest?: AllPlayersLineChartProps["data"][number],
 ) {
-  // Only move avatars horizontally: their height always represents the real rate.
-  const lastRates: number[] = [];
-  const avatars = players
-    .flatMap((player, index) => {
-      const rate = latest?.[`player_${player.id}`];
-      if (rate === undefined) return [];
-      return [{ player, rate, color: COLORS[index % COLORS.length] }];
-    })
-    .sort((a, b) => b.rate - a.rate)
-    .map((entry) => {
-      const free = lastRates.findIndex(
-        (rate) => ((rate - entry.rate) * PLOT_HEIGHT) / 100 >= AVATAR_STEP,
-      );
-      const column = free === -1 ? lastRates.length : free;
-      lastRates[column] = entry.rate;
-      return { ...entry, column };
-    });
-  return { avatars, width: AVATAR_GAP + lastRates.length * AVATAR_STEP };
+  // Only exact ties share a row. Keep the original line colour for each player.
+  const rows = new Map<number, { player: Player; color: string }[]>();
+  players.forEach((player, index) => {
+    const rate = latest?.[`player_${player.id}`];
+    if (rate === undefined) return;
+    const row = rows.get(rate) ?? [];
+    row.push({ player, color: COLORS[index % COLORS.length] });
+    rows.set(rate, row);
+  });
+
+  const rates = Array.from(rows.keys()).sort((a, b) => b - a);
+  const plotHeight = Math.max(
+    MIN_PLOT_HEIGHT,
+    (rates.length - 1) * AVATAR_STEP,
+  );
+  const targets = rates.map((rate) => ((100 - rate) * plotHeight) / 100);
+
+  // Pack in both directions and average to split the displacement evenly.
+  const down = [...targets];
+  const up = [...targets];
+  for (let i = 1; i < rates.length; i++) {
+    down[i] = Math.max(targets[i], down[i - 1] + AVATAR_STEP);
+  }
+  for (let i = rates.length - 2; i >= 0; i--) {
+    up[i] = Math.min(targets[i], up[i + 1] - AVATAR_STEP);
+  }
+
+  let columns = 0;
+  const avatars = rates.flatMap((rate, i) => {
+    const row = rows.get(rate)!;
+    columns = Math.max(columns, row.length);
+    const min = i * AVATAR_STEP;
+    const max = plotHeight - (rates.length - 1 - i) * AVATAR_STEP;
+    const y = Math.max(min, Math.min(max, (down[i] + up[i]) / 2));
+    return row.map((entry, column) => ({ ...entry, rate, column, y }));
+  });
+  return { avatars, width: AVATAR_GAP + columns * AVATAR_STEP, plotHeight };
 }
 
 function LineEndAvatars({
@@ -123,47 +141,45 @@ function LineEndAvatars({
   game: number;
 }) {
   const x = useXAxisScale()?.(game);
-  const yScale = useYAxisScale();
-  if (x === undefined || !yScale) return null;
+  if (x === undefined) return null;
 
-  return avatars.map(({ player, rate, color, column }) => {
-    const y = yScale(rate);
-    if (y === undefined) return null;
-    return (
-      <foreignObject
-        key={player.id}
-        x={x + AVATAR_GAP + column * AVATAR_STEP}
-        y={y - AVATAR_SIZE / 2}
-        width={AVATAR_SIZE}
-        height={AVATAR_SIZE}
-      >
-        <ChartAvatar
-          player={player}
-          color={color}
-          title={`${player.name}: ${rate}%`}
-        />
-      </foreignObject>
-    );
-  });
+  return avatars.map(({ player, rate, color, column, y }) => (
+    <foreignObject
+      key={player.id}
+      x={x + AVATAR_GAP + column * AVATAR_STEP}
+      y={TOP_MARGIN + y - AVATAR_SIZE / 2}
+      width={AVATAR_SIZE}
+      height={AVATAR_SIZE}
+    >
+      <ChartAvatar
+        player={player}
+        color={color}
+        title={`${player.name}: ${rate}%`}
+        compact
+      />
+    </foreignObject>
+  ));
 }
 
 function ChartAvatar({
   player,
   color,
   title,
+  compact = false,
 }: {
   player: Player;
   color: string;
   title?: string;
+  compact?: boolean;
 }) {
   return (
     <Avatar
-      className="size-6 border-2"
+      className={compact ? "size-full border-2" : "size-6 border-2"}
       style={{ borderColor: color }}
       title={title}
     >
       <AvatarImage src={player.image_url ?? ""} alt={player.name} />
-      <AvatarFallback className="text-xs">
+      <AvatarFallback className={compact ? "text-[10px]" : "text-xs"}>
         {player.name.slice(0, 2).toUpperCase()}
       </AvatarFallback>
     </Avatar>
