@@ -11,7 +11,6 @@ import {
   Tooltip,
   XAxis,
   YAxis,
-  usePlotArea,
   useXAxisScale,
   useYAxisScale,
 } from "recharts";
@@ -30,7 +29,11 @@ const COLORS = [
 
 const AVATAR_SIZE = 24;
 const AVATAR_STEP = AVATAR_SIZE + 4;
-const CONNECTOR_WIDTH = 20;
+const AVATAR_GAP = 8;
+const PLOT_HEIGHT = 300;
+const X_AXIS_HEIGHT = 30;
+const TOP_MARGIN = AVATAR_SIZE / 2;
+const BOTTOM_MARGIN = 10;
 
 type AllPlayersLineChartProps = {
   data: Array<{ game: number } & Record<string, number>>;
@@ -41,103 +44,105 @@ export default function AllPlayersLineChart({
   data,
   players,
 }: AllPlayersLineChartProps) {
+  const latest = data.at(-1);
+  const { avatars, width } = layoutAvatars(players, latest);
+
   return (
     <div className="w-full">
-      <ResponsiveContainer
-        height={Math.max(350, players.length * AVATAR_STEP + 56)}
-      >
-        <LineChart
-          data={data}
-          margin={{
-            top: AVATAR_SIZE / 2,
-            bottom: 10,
-            right: CONNECTOR_WIDTH + AVATAR_SIZE,
-          }}
+      <div className="overflow-x-auto">
+        <ResponsiveContainer
+          minWidth={160 + width}
+          height={PLOT_HEIGHT + X_AXIS_HEIGHT + TOP_MARGIN + BOTTOM_MARGIN}
         >
-          <YAxis domain={[0, 100]}>
-            <Label angle={-90} position="insideLeft">
-              Win Rate
-            </Label>
-          </YAxis>
-          <XAxis dataKey="game">
-            <Label offset={-10} position="insideBottom">
-              Game
-            </Label>
-          </XAxis>
-          <Tooltip content={<CustomTooltip players={players} />} />
-          <CartesianGrid stroke="#334155" />
-          {players.map((player, index) => (
-            <Line
-              key={player.id}
-              strokeWidth={2}
-              dataKey={`player_${player.id}`}
-              stroke={COLORS[index % COLORS.length]}
-              name={player.name}
-              isAnimationActive={false}
-              connectNulls
-              dot={false}
-            />
-          ))}
-          <LineEndAvatars players={players} latest={data.at(-1)} />
-        </LineChart>
-      </ResponsiveContainer>
+          <LineChart
+            data={data}
+            margin={{ top: TOP_MARGIN, bottom: BOTTOM_MARGIN, right: width }}
+          >
+            <YAxis domain={[0, 100]}>
+              <Label angle={-90} position="insideLeft">
+                Win Rate
+              </Label>
+            </YAxis>
+            <XAxis dataKey="game" height={X_AXIS_HEIGHT}>
+              <Label offset={-10} position="insideBottom">
+                Game
+              </Label>
+            </XAxis>
+            <Tooltip content={<CustomTooltip players={players} />} />
+            <CartesianGrid stroke="#334155" />
+            {players.map((player, index) => (
+              <Line
+                key={player.id}
+                strokeWidth={2}
+                dataKey={`player_${player.id}`}
+                stroke={COLORS[index % COLORS.length]}
+                name={player.name}
+                isAnimationActive={false}
+                connectNulls
+                dot={false}
+              />
+            ))}
+            {latest && <LineEndAvatars avatars={avatars} game={latest.game} />}
+          </LineChart>
+        </ResponsiveContainer>
+      </div>
       <CustomLegend players={players} />
     </div>
   );
 }
 
-function LineEndAvatars({
-  players,
-  latest,
-}: {
-  players: Player[];
-  latest?: AllPlayersLineChartProps["data"][number];
-}) {
-  const plot = usePlotArea();
-  const xScale = useXAxisScale();
-  const yScale = useYAxisScale();
-  const x = latest && xScale?.(latest.game);
-  if (!plot || !latest || x === undefined || !yScale) return null;
-
-  const endpoints = players
+function layoutAvatars(
+  players: Player[],
+  latest?: AllPlayersLineChartProps["data"][number],
+) {
+  // Only move avatars horizontally: their height always represents the real rate.
+  const lastRates: number[] = [];
+  const avatars = players
     .flatMap((player, index) => {
-      const rate = latest[`player_${player.id}`];
-      const y = yScale(rate);
-      if (y === undefined) return [];
-      return [{ player, rate, y, color: COLORS[index % COLORS.length] }];
+      const rate = latest?.[`player_${player.id}`];
+      if (rate === undefined) return [];
+      return [{ player, rate, color: COLORS[index % COLORS.length] }];
     })
-    .sort((a, b) => a.y - b.y);
+    .sort((a, b) => b.rate - a.rate)
+    .map((entry) => {
+      const free = lastRates.findIndex(
+        (rate) => ((rate - entry.rate) * PLOT_HEIGHT) / 100 >= AVATAR_STEP,
+      );
+      const column = free === -1 ? lastRates.length : free;
+      lastRates[column] = entry.rate;
+      return { ...entry, column };
+    });
+  return { avatars, width: AVATAR_GAP + lastRates.length * AVATAR_STEP };
+}
 
-  // Keep the avatars in line order and reserve space below for any ties.
-  let nextY = plot.y;
-  return endpoints.map(({ player, rate, color, y }, index) => {
-    const remaining = endpoints.length - index - 1;
-    const maxY = plot.y + plot.height - remaining * AVATAR_STEP;
-    const centerY = Math.min(Math.max(y, nextY), maxY);
-    nextY = centerY + AVATAR_STEP;
+function LineEndAvatars({
+  avatars,
+  game,
+}: {
+  avatars: ReturnType<typeof layoutAvatars>["avatars"];
+  game: number;
+}) {
+  const x = useXAxisScale()?.(game);
+  const yScale = useYAxisScale();
+  if (x === undefined || !yScale) return null;
+
+  return avatars.map(({ player, rate, color, column }) => {
+    const y = yScale(rate);
+    if (y === undefined) return null;
     return (
-      <g key={player.id}>
-        <line
-          x1={x}
-          y1={y}
-          x2={x + CONNECTOR_WIDTH}
-          y2={centerY}
-          stroke={color}
-          strokeWidth={2}
+      <foreignObject
+        key={player.id}
+        x={x + AVATAR_GAP + column * AVATAR_STEP}
+        y={y - AVATAR_SIZE / 2}
+        width={AVATAR_SIZE}
+        height={AVATAR_SIZE}
+      >
+        <ChartAvatar
+          player={player}
+          color={color}
+          title={`${player.name}: ${rate}%`}
         />
-        <foreignObject
-          x={x + CONNECTOR_WIDTH}
-          y={centerY - AVATAR_SIZE / 2}
-          width={AVATAR_SIZE}
-          height={AVATAR_SIZE}
-        >
-          <ChartAvatar
-            player={player}
-            color={color}
-            title={`${player.name}: ${rate}%`}
-          />
-        </foreignObject>
-      </g>
+      </foreignObject>
     );
   });
 }
