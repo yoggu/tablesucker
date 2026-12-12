@@ -3,10 +3,9 @@ import { test, expect } from '@playwright/test';
 test.describe('UI Components', () => {
   test('dark mode is enabled by default', async ({ page }) => {
     await page.goto('/');
-    const html = page.locator('html');
-
-    // Check initial dark mode (default)
-    await expect(html).toHaveClass(/dark/);
+    const body = page.locator('body');
+    await expect(body).toHaveCSS('background-color', 'rgb(2, 6, 23)');
+    await expect(body).toHaveCSS('color', 'rgb(248, 250, 252)');
   });
 
   test('navigation is visible', async ({ page }) => {
